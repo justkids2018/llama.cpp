@@ -630,7 +630,20 @@ std::string common_chat_format_single(const struct common_chat_templates * tmpls
     inputs.add_generation_prompt = add_ass;
     auto fmt_new_msg             = common_chat_templates_apply(tmpls, inputs).prompt;
     // get the diff part
-    ss << fmt_new_msg.substr(fmt_past_msg.size(), fmt_new_msg.size() - fmt_past_msg.size());
+    // NOTE: the previous implementation assumed fmt_new_msg always starts with
+    // fmt_past_msg and did `fmt_new_msg.substr(fmt_past_msg.size(), ...)`. That
+    // throws std::out_of_range when the prefix assumption breaks (e.g. partial
+    // stop words at the end of the last generation, or templates whose rendering
+    // of the shared history differs by add_generation_prompt), which crashes the
+    // whole process via an uncaught exception across JNI. Use a longest-common-
+    // prefix diff instead: identical result for well-behaved templates, and a
+    // graceful fallback (decode only the genuinely new tail) otherwise.
+    const size_t min_len = std::min(fmt_past_msg.size(), fmt_new_msg.size());
+    size_t common_len = 0;
+    while (common_len < min_len && fmt_past_msg[common_len] == fmt_new_msg[common_len]) {
+        common_len++;
+    }
+    ss << fmt_new_msg.substr(common_len);
     return ss.str();
 }
 
